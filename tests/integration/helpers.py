@@ -10,6 +10,8 @@ import datetime
 import json
 import logging
 import pathlib
+import re
+import subprocess
 import time
 import uuid
 
@@ -458,6 +460,39 @@ def perform_list_system_admins_action(juju: jubilant.Juju):
         task.results["output"]["red"] == "['admin_one@example.com']"
         and task.results["output"]["green"] == "['admin_two@example.com']"
     )
+
+
+def kubectl(juju: jubilant.Juju, *args: str) -> str:
+    """Run kubectl in the namespace of the model.
+
+    Args:
+        juju: Jubilant Juju object.
+        args: kubectl arguments.
+
+    Returns:
+        The output of kubectl.
+    """
+    return subprocess.run(["kubectl", "-n", juju.model, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def openfga_requests_through_squid(juju: jubilant.Juju) -> set[str]:
+    """Run an action of each HTTP client and return the OpenFGA endpoints Squid forwarded.
+
+    Args:
+        juju: Jubilant Juju object.
+
+    Returns:
+        The OpenFGA endpoints Squid forwarded while the actions ran.
+    """
+    before = len(kubectl(juju, "exec", "squid", "--", "cat", "/var/log/squid/access.log"))
+    create_authorization_model(juju)
+    # Unlike check, the SDK's read endpoint is not called by the workload.
+    task = run_action(juju, f"{APP_NAME}/0", "list-auth-rule", namespace="test_namespace")
+    assert task.status == "completed", task.message
+    log = kubectl(juju, "exec", "squid", "--", "cat", "/var/log/squid/access.log")[before:]
+    requests = re.findall(r"POST http://openfga-k8s\.\S+/(authorization-models|read) ", log)
+    logger.info("OpenFGA requests through Squid: %s", requests)
+    return set(requests)
 
 
 def unit_frontend(juju: jubilant.Juju, unit: str, port: int = 7233) -> str:

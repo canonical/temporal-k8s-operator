@@ -160,6 +160,25 @@ def is_valid_time_duration(duration_str):
     return bool(re.match(allowed_pattern, duration_str))
 
 
+def juju_proxy_settings():
+    """Return the juju-*-proxy model settings as standard proxy variables, or {} if no proxy is set."""
+    settings = {name: os.environ.get(f"JUJU_CHARM_{name}", "") for name in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")}
+    # JUJU_CHARM_NO_PROXY is always set, to "127.0.0.1,localhost,::1" by default: it only matters with a proxy.
+    return settings if settings["HTTP_PROXY"] or settings["HTTPS_PROXY"] else {}
+
+
+def export_juju_proxy_settings():
+    """Export the juju-*-proxy model settings to the HTTP clients of the charm process."""
+    # Without juju-*-proxy set, nothing changes: the legacy http-proxy settings stay exported by Juju.
+    for proxy_variable, juju_value in juju_proxy_settings().items():
+        # The lowercase variables take precedence in requests and aiohttp.
+        for env_name in (proxy_variable, proxy_variable.lower()):
+            if juju_value:
+                os.environ[env_name] = juju_value
+            else:
+                os.environ.pop(env_name, None)
+
+
 class TemporalK8SCharm(CharmBase):
     """Temporal server charm.
 
@@ -188,6 +207,7 @@ class TemporalK8SCharm(CharmBase):
             args: Ignore.
         """
         super().__init__(*args)
+        export_juju_proxy_settings()
         self.name = "temporal"
         self.container = self.unit.get_container("temporal")
         self._extra_context = {}
@@ -1178,18 +1198,7 @@ class TemporalK8SCharm(CharmBase):
                 }
             )
 
-        http_proxy = os.environ.get("JUJU_CHARM_HTTP_PROXY")
-        https_proxy = os.environ.get("JUJU_CHARM_HTTPS_PROXY")
-        no_proxy = os.environ.get("JUJU_CHARM_NO_PROXY")
-
-        if http_proxy or https_proxy:
-            context.update(
-                {
-                    "HTTP_PROXY": http_proxy,
-                    "HTTPS_PROXY": https_proxy,
-                    "NO_PROXY": no_proxy,
-                }
-            )
+        context.update(juju_proxy_settings())
 
         s3 = self.s3_archival.state()
         if s3:
