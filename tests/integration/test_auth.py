@@ -14,6 +14,8 @@ from helpers import (
     DENIED,
     create_authorization_model,
     fast_forward,
+    kubectl,
+    openfga_requests_through_squid,
     perform_add_auth_rule_action,
     perform_check_auth_rule_action,
     perform_list_auth_rule_action,
@@ -107,6 +109,28 @@ class TestAuth:
     def test_scaling_auth(self, juju: jubilant.Juju):
         """Scale Temporal server to 2 units and test active status."""
         scale(juju, app=APP_NAME, units=2)
+
+    def test_openfga_actions_follow_the_proxy_settings(self, juju: jubilant.Juju):
+        """The actions follow the proxy model settings, which change without a hook."""
+        kubectl(juju, "run", "squid", "--image=ubuntu/squid:edge", "--port=3128", "--expose")
+        kubectl(juju, "wait", "--for=condition=Ready", "pod/squid", "--timeout=300s")
+        squid_url = f"http://squid.{juju.model}.svc.cluster.local:3128"
+        juju_proxy = {"juju-http-proxy": squid_url, "juju-https-proxy": squid_url}
+        proxied = {"authorization-models", "read"}
+
+        juju.model_config(juju_proxy)
+        assert openfga_requests_through_squid(juju) == proxied
+
+        juju.model_config(reset=list(juju_proxy))
+        assert openfga_requests_through_squid(juju) == set()
+
+        juju.model_config({"http-proxy": squid_url, "https-proxy": squid_url})
+        assert openfga_requests_through_squid(juju) == proxied
+
+        juju.model_config(reset=["http-proxy", "https-proxy"])
+        juju.model_config({**juju_proxy, "juju-no-proxy": "127.0.0.1,localhost,::1,.svc.cluster.local"})
+        assert openfga_requests_through_squid(juju) == set()
+        juju.model_config(reset=[*juju_proxy, "juju-no-proxy"])
 
     def test_openfga_relation_removed(self, juju: jubilant.Juju):
         """Remove OpenFGA relation."""
