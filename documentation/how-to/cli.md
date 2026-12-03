@@ -36,3 +36,22 @@ juju run temporal-admin-k8s/0 cli args="operator namespace list" --wait 1m
 ```bash
 juju run temporal-admin-k8s/0 cli args='workflow start --task-queue test-queue --type GreetingWorkflow --input '\"World\"'' --wait 1m
 ```
+
+### With authorization enabled
+
+When the Temporal server runs with `auth-enabled=true`, the `cli` action is
+subject to the same authentication as any other client. Every command must
+carry a Google OAuth access token via the `--api-key` flag inside `args`:
+
+```bash
+juju run temporal-admin-k8s/0 cli args="--api-key=<access_token> operator namespace list" --wait 1m
+```
+
+The token must belong to a user or service account that has been granted access
+to the requested namespace through authorization rules. See the
+[Authentication](https://discourse.charmhub.io/t/charmed-temporal-k8s-how-to-authentication/12586)
+and
+[Authorization](https://discourse.charmhub.io/t/charmed-temporal-k8s-how-to-authorization/12587)
+pages. Anonymous calls and calls whose token lacks the required permissions
+fail with `Request unauthorized`. A system admin's token can administer all
+namespaces.
