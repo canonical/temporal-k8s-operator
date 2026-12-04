@@ -47,6 +47,14 @@ carry a Google OAuth access token via the `--api-key` flag inside `args`:
 juju run temporal-admin-k8s/0 cli args="--api-key=<access_token> operator namespace list" --wait 1m
 ```
 
+The Temporal CLI enables TLS implicitly when `--api-key` is set. If the
+Temporal server's frontend service is not configured with TLS certificates,
+explicitly disable TLS with `--tls=false`:
+
+```bash
+juju run temporal-admin-k8s/0 cli args="--api-key=<access_token> --tls=false operator namespace list" --wait 1m
+```
+
 The token must belong to a user or service account that has been granted access
 to the requested namespace through authorization rules. See the
 [Authentication](https://discourse.charmhub.io/t/charmed-temporal-k8s-how-to-authentication/12586)
