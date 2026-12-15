@@ -1233,6 +1233,26 @@ class TemporalK8SCharm(CharmBase):
         dynamic_config = render("dynamic_config.jinja", dynamic_context)
         self._push_if_changed(container, "/etc/temporal/config/dynamicconfig/docker.yaml", dynamic_config)
 
+    def _health_check(self, services):
+        """Build the probe of the temporal-server-running check for the services this unit runs.
+
+        The check is the unit's liveness probe, so it probes this unit on localhost rather than
+        an application address: the application may have any name, and a unit that runs no
+        frontend has no internal-frontend to reach.
+
+        Args:
+            services: The Temporal services this unit runs.
+
+        Returns:
+            The probe part of the Pebble check: the cluster health of this unit's
+            internal-frontend if it runs the frontend, else a TCP check of the gRPC port of
+            its first service.
+        """
+        if ValidServiceTypes.FRONTEND.value in services:
+            port = SERVICE_PORTS["internal-frontend"]["grpc"]
+            return {"exec": {"command": f"temporal operator cluster health --address=localhost:{port}"}}
+        return {"tcp": {"host": "localhost", "port": SERVICE_PORTS[services[0]]["grpc"]}}
+
     def _push_if_changed(self, container, path, content):
         """Write a file to the container unless it already has the given content.
 
@@ -1285,8 +1305,7 @@ class TemporalK8SCharm(CharmBase):
                     "override": "replace",
                     "level": "alive",
                     "period": "300s",
-                    # curl cluster health of internal-frontend service
-                    "exec": {"command": "temporal operator cluster health --address=temporal-k8s:7236"},
+                    **self._health_check(services),
                 }
             },
         }

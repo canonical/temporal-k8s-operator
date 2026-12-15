@@ -200,7 +200,7 @@ def test_charm_ready(context, pending_state, temporal_container, admin_relation)
         },
         "checks": {
             "temporal-server-running": {
-                "exec": {"command": "temporal operator cluster health --address=temporal-k8s:7236"},
+                "exec": {"command": "temporal operator cluster health --address=localhost:7236"},
                 "level": "alive",
                 "override": "replace",
                 "period": "300s",
@@ -734,7 +734,7 @@ def test_s3_archival_relation(
             },
             "checks": {
                 "temporal-server-running": {
-                    "exec": {"command": "temporal operator cluster health --address=temporal-k8s:7236"},
+                    "exec": {"command": "temporal operator cluster health --address=localhost:7236"},
                     "level": "alive",
                     "override": "replace",
                     "period": "300s",
@@ -1315,7 +1315,7 @@ def test_authorization_ready(
         },
         "checks": {
             "temporal-server-running": {
-                "exec": {"command": "temporal operator cluster health --address=temporal-k8s:7236"},
+                "exec": {"command": "temporal operator cluster health --address=localhost:7236"},
                 "level": "alive",
                 "override": "replace",
                 "period": "300s",
@@ -1394,6 +1394,35 @@ def test_missing_pebble_plan(context, state, temporal_container, temporal_contai
 
     assert state_out.unit_status == ops.MaintenanceStatus("replanning application")
     assert "temporal-server" in state_out.get_container("temporal").plan.services
+
+
+@pytest.mark.parametrize(
+    "services,expected_probe",
+    [
+        (
+            "frontend",
+            {"exec": {"command": "temporal operator cluster health --address=localhost:7236"}},
+        ),
+        (
+            "history,matching",
+            {"tcp": {"host": "localhost", "port": 7234}},
+        ),
+        ("matching", {"tcp": {"host": "localhost", "port": 7235}}),
+        ("worker", {"tcp": {"host": "localhost", "port": 7239}}),
+    ],
+)
+def test_health_check_probes_this_unit(
+    context, state, temporal_container, temporal_container_initialized, admin_relation, services, expected_probe
+):
+    """The liveness check probes this unit, so it works whatever the application is named."""
+    state = dataclasses.replace(state, config={"num-history-shards": 1, "services": services})
+    state_out = context.run(context.on.pebble_ready(temporal_container), state)
+    state_out = dataclasses.replace(state_out, containers=[temporal_container_initialized])
+    state_out = context.run(context.on.relation_changed(admin_relation), state_out)
+
+    check = state_out.get_container("temporal").plan.to_dict()["checks"]["temporal-server-running"]
+    assert check == {"override": "replace", "level": "alive", "period": "300s", **expected_probe}
+    assert "temporal-k8s" not in json.dumps(check)
 
 
 @pytest.mark.parametrize(
